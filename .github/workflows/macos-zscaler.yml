@@ -1,0 +1,139 @@
+name: macOS DMG (Zscaler TLS)
+
+# Fork build: the desktop app trusts the macOS Keychain (rustls
+# platform-verifier), so it works behind TLS-inspecting proxies such as
+# Zscaler. Builds only the macOS universal .dmg.
+#
+# Release: push a tag like v2.7.2-zscaler.1. The part before "-zscaler" is
+# the version the app reports, so it compares equal to the upstream release
+# it is based on.
+# Test build without a release: Actions > this workflow > Run workflow.
+
+on:
+  push:
+    tags: ["v*-zscaler*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-zscaler-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  REF: ${{ github.ref_name }}
+
+jobs:
+  dmg:
+    name: Build macOS universal DMG
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Version
+        id: ver
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            label="$REF"
+            ver="${REF#v}"; ver="${ver%%-zscaler*}"
+          else
+            label="dev-${GITHUB_SHA::7}"
+            ver="$(sed -n 's/^version = "\(.*\)"/\1/p' desktop/crates/clawdmeter-app/Cargo.toml | head -1)"
+          fi
+          echo "label=$label" >> "$GITHUB_OUTPUT"
+          echo "ver=$ver" >> "$GITHUB_OUTPUT"
+          echo "label=$label ver=$ver"
+
+      - name: Rust toolchain
+        working-directory: desktop
+        run: |
+          rustup toolchain install
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          workspaces: desktop
+          key: zscaler-macos
+
+      - name: cargo build --release
+        working-directory: desktop
+        env:
+          CLAWDMETER_VERSION: ${{ steps.ver.outputs.ver }}
+        run: |
+          for t in aarch64-apple-darwin x86_64-apple-darwin; do
+            cargo build --release --locked -p clawdmeter-app --target "$t"
+          done
+
+      - name: Package .app and .dmg
+        env:
+          LABEL: ${{ steps.ver.outputs.label }}
+          VER: ${{ steps.ver.outputs.ver }}
+        run: |
+          mkdir -p dist stage
+          app=stage/Clawdmeter.app
+          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+          lipo -create -output "$app/Contents/MacOS/clawdmeter" \
+            desktop/target/aarch64-apple-darwin/release/clawdmeter \
+            desktop/target/x86_64-apple-darwin/release/clawdmeter
+          lipo -info "$app/Contents/MacOS/clawdmeter"
+          cp tools/packaging/icons/clawdmeter.icns "$app/Contents/Resources/"
+          cat > "$app/Contents/Info.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>CFBundleIconFile</key><string>clawdmeter</string>
+            <key>CFBundleIdentifier</key><string>com.clawdmeter.app</string>
+            <key>CFBundleName</key><string>Clawdmeter</string>
+            <key>CFBundleExecutable</key><string>clawdmeter</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>$VER</string>
+            <key>CFBundleVersion</key><string>$VER</string>
+            <key>LSMinimumSystemVersion</key><string>11.0</string>
+            <key>LSUIElement</key><true/>
+            <key>NSBluetoothAlwaysUsageDescription</key><string>Clawdmeter sends your Claude Code usage to your Clawdmeter over Bluetooth.</string>
+          </dict></plist>
+          EOF
+          plutil -lint "$app/Contents/Info.plist"
+          codesign --force --sign - "$app"
+          codesign --verify --verbose "$app"
+          "$app/Contents/MacOS/clawdmeter" --version
+          tools/packaging/dmg.sh "$app" "dist/clawdmeter-$LABEL-macos-universal.dmg" "$RUNNER_TEMP/dmg"
+          (cd dist && shasum -a 256 -- * > SHA256SUMS)
+          ls -l dist
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: clawdmeter-macos-dmg
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    if: github.ref_type == 'tag'
+    needs: dmg
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: clawdmeter-macos-dmg
+          path: dist
+      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+        with:
+          files: dist/*
+          make_latest: true
+          prerelease: false
+          fail_on_unmatched_files: true
+          body: |
+            Clawdmeter for macOS that trusts the macOS Keychain, so the usage
+            meters work behind Zscaler and other TLS-inspecting proxies.
+
+            Install: open the .dmg, drag Clawdmeter to Applications. First
+            launch is blocked (ad-hoc signed): System Settings > Privacy &
+            Security > Open Anyway. Allow Bluetooth.
+
+            Do not accept the app's "Update Clawdmeter" offer: it installs the
+            upstream build, which fails behind Zscaler again.

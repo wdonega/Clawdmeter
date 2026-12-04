@@ -178,7 +178,12 @@ const WHOLE_TIMEOUT: Duration = Duration::from_secs(20 * 60);
 /// One agent for every request, so a download's chunks share connections.
 fn agent() -> &'static ureq::Agent {
     static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
-    AGENT.get_or_init(ureq::Agent::new_with_defaults)
+    AGENT.get_or_init(|| {
+        ureq::Agent::config_builder()
+            .tls_config(ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::PlatformVerifier).build())
+            .build()
+            .into()
+    })
 }
 
 /// A GET that can't wait for good: connecting and the answer's headers get

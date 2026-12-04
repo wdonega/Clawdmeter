@@ -268,8 +268,12 @@ pub fn interpret(
 
 /// Call the endpoint with `token` (blocking).
 pub fn fetch_usage(token: &Token, now: DateTime<Utc>) -> Result<UsageReading, UsageError> {
-    let agent: ureq::Agent =
-        ureq::Agent::config_builder().http_status_as_error(false).timeout_global(Some(HTTP_TIMEOUT)).build().into();
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .timeout_global(Some(HTTP_TIMEOUT))
+        .tls_config(ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::PlatformVerifier).build())
+        .build()
+        .into();
     let mut resp = agent
         .get(USAGE_URL)
         .header("Authorization", &format!("Bearer {}", token.access))

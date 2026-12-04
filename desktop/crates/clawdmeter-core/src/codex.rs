@@ -478,8 +478,12 @@ fn ahead(expiries: &[DateTime<Utc>], now: i64) -> Vec<DateTime<Utc>> {
 
 /// One GET with the account's sign-in (blocking).
 pub fn http_get(url: &str, auth: &Auth) -> Result<Answer, UsageError> {
-    let agent: ureq::Agent =
-        ureq::Agent::config_builder().http_status_as_error(false).timeout_global(Some(HTTP_TIMEOUT)).build().into();
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .timeout_global(Some(HTTP_TIMEOUT))
+        .tls_config(ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::PlatformVerifier).build())
+        .build()
+        .into();
     let mut req = agent
         .get(url)
         .header("Authorization", &format!("Bearer {}", auth.access))

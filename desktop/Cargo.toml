@@ -30,7 +30,9 @@ futures = { version = "0.3", default-features = false, features = ["std"] }
 uuid = "1"
 btleplug = "0.13"
 sha2 = "0.10"
-ureq = { version = "3", default-features = false, features = ["rustls"] }
+# platform-verifier: trust the OS certificate store (macOS Keychain, Windows
+# store), so TLS-inspecting proxies like Zscaler work.
+ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier"] }
 espflash = { version = "~4.5", default-features = false, features = ["serialport"] }
 serialport = { version = "4", default-features = false }
 unicode-normalization = "0.1"

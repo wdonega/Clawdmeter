@@ -4,9 +4,13 @@ name: macOS DMG (Zscaler TLS)
 # platform-verifier), so it works behind TLS-inspecting proxies such as
 # Zscaler. Builds only the macOS universal .dmg.
 #
-# Release: push a tag like v2.7.2-zscaler.1. The part before "-zscaler" is
-# the version the app reports, so it compares equal to the upstream release
-# it is based on.
+# Release: push a tag like v2.7.2-zscaler.1 on a commit based on upstream
+# v2.7.2. The app reports 2.7.2-zscaler.1 and checks this fork for updates
+# (DEFAULT_RELEASE_REPO), so the release carries what the updater reads:
+# manifest.json (version = the tag) and the firmware images, copied from the
+# upstream release v2.7.2, plus this .dmg and SHA256SUMS.
+# Semver order: v2.7.2-zscaler.2 > v2.7.2-zscaler.1, v2.7.3-zscaler.1 > both,
+# and a device on firmware v2.7.2 is not offered v2.7.2-zscaler.N.
 # Test build without a release: Actions > this workflow > Run workflow.
 
 on:
@@ -36,8 +40,12 @@ jobs:
         id: ver
         run: |
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            if ! [[ "$REF" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-zscaler\.[0-9]+$ ]]; then
+              echo "::error::tag '$REF' is not vMAJOR.MINOR.PATCH-zscaler.N"
+              exit 1
+            fi
             label="$REF"
-            ver="${REF#v}"; ver="${ver%%-zscaler*}"
+            ver="${REF#v}"
           else
             label="dev-${GITHUB_SHA::7}"
             ver="$(sed -n 's/^version = "\(.*\)"/\1/p' desktop/crates/clawdmeter-app/Cargo.toml | head -1)"
@@ -121,6 +129,24 @@ jobs:
         with:
           name: clawdmeter-macos-dmg
           path: dist
+      - name: Firmware and manifest.json from the upstream release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          base="${REF%%-zscaler*}"
+          mkdir up
+          gh release download "$base" -R HermannBjorgvin/Clawdmeter -D up \
+            -p manifest.json -p '*.bin'
+          # The updater builds download URLs from manifest.version, so it
+          # must name this release's tag.
+          jq --arg v "$REF" '.version = $v' up/manifest.json > dist/manifest.json
+          jq -r '.boards[].file' dist/manifest.json | while read -r f; do
+            cp "up/$f" dist/
+          done
+          rm -f dist/SHA256SUMS
+          (cd dist && sha256sum -- * > SHA256SUMS)
+          jq '{version, boards: (.boards | length)}' dist/manifest.json
+          ls -l dist
       - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           files: dist/*
@@ -135,5 +161,5 @@ jobs:
             launch is blocked (ad-hoc signed): System Settings > Privacy &
             Security > Open Anyway. Allow Bluetooth.
 
-            Do not accept the app's "Update Clawdmeter" offer: it installs the
-            upstream build, which fails behind Zscaler again.
+            Updates offered inside the app come from this fork, so they keep
+            the fix. Firmware images are upstream's, unchanged.

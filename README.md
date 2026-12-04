@@ -5,7 +5,7 @@
 > Keychain, so the usage meters work behind Zscaler and other TLS-inspecting
 > proxies (upstream fails with `invalid peer certificate: UnknownIssuer`).
 > Download the `.dmg` from [this fork's releases](https://github.com/wdonega/Clawdmeter/releases/latest).
-> Don't accept the app's update offer: it installs the upstream build.
+> The app checks this fork for updates, so they keep the fix.
 
 [![As featured on TechCrunch](https://img.shields.io/badge/As%20featured%20on-TechCrunch-0A9E01?style=for-the-badge&logo=techcrunch&logoColor=white)](https://techcrunch.com/2026/05/14/clawdmeter-turns-your-claude-code-usage-stats-into-a-tiny-desktop-dashboard/)
 

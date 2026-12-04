@@ -180,6 +180,22 @@ pub fn is_newer(latest: &str, installed: &str) -> bool {
 mod tests {
     use super::*;
 
+    #[test]
+    fn zscaler_fork_versions() {
+        // The app reports the fork tag; same tag is not an update.
+        assert!(!is_newer("v2.7.2-zscaler.1", "2.7.2-zscaler.1"));
+        // A rebuild of the same upstream release is.
+        assert!(is_newer("v2.7.2-zscaler.2", "2.7.2-zscaler.1"));
+        // The next upstream release, rebuilt in the fork, is.
+        assert!(is_newer("v2.7.3-zscaler.1", "2.7.2-zscaler.9"));
+        // Firmware: a device on upstream v2.7.2 isn't offered the fork's
+        // v2.7.2 (same images), but is offered v2.7.3-zscaler.1, and isn't
+        // offered it again once it runs v2.7.3.
+        assert!(!is_newer("v2.7.2-zscaler.1", "v2.7.2"));
+        assert!(is_newer("v2.7.3-zscaler.1", "v2.7.2"));
+        assert!(!is_newer("v2.7.3-zscaler.1", "v2.7.3"));
+    }
+
     const SAMPLE: &str = r#"{"version":"1.9.0","boards":[
       {"env":"waveshare_amoled_216","chip":"esp32s3","flash_size":"16MB","display_name":"AMOLED 2.16","file":"waveshare_amoled_216-v1.9.0.bin","sha256":"aa"},
       {"env":"waveshare_amoled_18","chip":"ESP32-S3","flash_size":16,"display_name":"AMOLED 1.8","file":"waveshare_amoled_18-v1.9.0.bin","sha256":"bb"},
